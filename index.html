@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>내 운동일지</title>
+<meta name="theme-color" content="#ffffff">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <main id="main"></main>
+  <nav id="tabs" aria-label="메뉴">
+    <button data-act="tab" data-tab="home"></button>
+    <button data-act="tab" data-tab="routines"></button>
+    <button data-act="tab" data-tab="weight"></button>
+    <button data-act="tab" data-tab="settings"></button>
+  </nav>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
+<script src="exercises.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
