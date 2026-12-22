@@ -1,6 +1,6 @@
 'use strict';
 /* 내 운동일지 — 기록은 모두 폰 안(브라우저 저장소)에만 저장됩니다. */
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.0.2';
 const KEY = 'myworkout.v1';
 const TIMER_KEY = 'myworkout.timer';
 const PARTS = ['가슴', '등', '어깨', '하체', '팔', '복근', '유산소'];
@@ -80,8 +80,20 @@ const exList = () => BASE_EXERCISES.concat(db.customEx);
 function getEx(id) {
   return BASE_MAP[id] || db.customEx.find(e => e.id === id) || { id, name: '삭제된 종목', part: '기타', tool: '기타', type: 'w', img: 0 };
 }
+// 1은 기존 파일, 2는 exercises.js에 묶은 오프라인 삽화. 같은 그림은 한 번만 디코딩한다.
+const artURLs = new Map();
+function artURL(ex, detail = false) {
+  const key = ex.id + (detail ? '' : '_t');
+  if (ex.img !== 2) return 'fig/' + key + '.webp';
+  if (!artURLs.has(key)) {
+    const encoded = EXERCISE_ART[ex.id][detail ? 1 : 0];
+    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    artURLs.set(key, URL.createObjectURL(new Blob([bytes], { type: 'image/webp' })));
+  }
+  return artURLs.get(key);
+}
 const thumb = (ex, cls = 'th') => ex.img
-  ? `<img class="${cls}" src="fig/${ex.id}_t.webp" decoding="sync" alt="">`
+  ? `<img class="${cls}" src="${artURL(ex)}" decoding="async" alt="">`
   : `<span class="${cls} noimg">${esc(ex.part)}</span>`;
 
 /* ---------- 운동 기록 도우미 ---------- */
@@ -400,7 +412,7 @@ function settingsHtml() {
     </section>
     <section class="card set">
       <h2>정보</h2>
-      <p class="muted small">내 운동일지 v${APP_VERSION} · 개인용<br>운동 그림은 AI로 만든 참고용이에요. 기구나 자세가 실제와 조금 다를 수 있어요.<br>인터넷 없이도 작동해요.</p>
+      <p class="muted small">내 운동일지 v${APP_VERSION} · 개인용<br>기본 운동 ${BASE_EXERCISES.length}종의 그림은 인터넷 없이도 볼 수 있어요.<br>인공지능으로 만든 그림과 공개 삽화(Open Exercise Illustrations, CC0)를 사용했어요. 실제 기구와 자세는 다를 수 있어요.</p>
     </section>`;
 }
 function backupBlob() { return new Blob([JSON.stringify(db)], { type: 'application/json' }); }
@@ -534,7 +546,7 @@ function openPicker(page) {
     else if (st.part !== '전체') arr = arr.filter(e => e.part === st.part);
     const q = st.q.replace(/\s/g, '').toLowerCase();
     if (q) arr = arr.filter(e => (e.name + (e.en || '')).replace(/\s/g, '').toLowerCase().includes(q));
-    arr = arr.slice().sort((a, b) => (b.img ? 1 : 0) - (a.img ? 1 : 0)); // 그림 있는(자주 하는) 종목 먼저
+    arr = arr.slice().sort((a, b) => Number(b.img === 1) - Number(a.img === 1)); // 기존 21종목 우선
     if (st.sort === 'count') arr = arr.slice().sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0));
     $('.pk-count', el).textContent = `${arr.length}개`;
     body.innerHTML = arr.length ? arr.map(e => {
@@ -615,7 +627,7 @@ function openInfo(exId, onChange) {
   let best = 0;
   if (ex.type === 'w') for (const w of Object.values(db.workouts)) for (const it of w.items) if (it.ex === exId) for (const s of it.sets) if (completed(s)) best = Math.max(best, num(s.kg));
   const el = h(`<div class="sheet-wrap"><div class="sheet info">
-    <div class="ph" ${ex.img ? '' : 'hidden'}>${ex.img ? `<img src="fig/${ex.id}.webp" alt="${esc(ex.name)} 동작">` : ''}</div>
+    <div class="ph" ${ex.img ? '' : 'hidden'}>${ex.img ? `<img src="${artURL(ex, true)}" alt="${esc(ex.name)} 동작">` : ''}</div>
     <h3>${esc(ex.name)}</h3>
     <p class="muted small">${esc(ex.part)} · ${esc(ex.tool)}${ex.en ? ' · ' + esc(ex.en) : ''}</p>
     ${best ? `<p class="best">내 최고 무게 <b>${fmtNum(best)}kg</b></p>` : ''}
