@@ -1,6 +1,6 @@
 'use strict';
 /* 내 운동일지 — 기록은 모두 폰 안(브라우저 저장소)에만 저장됩니다. */
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const KEY = 'myworkout.v1';
 const TIMER_KEY = 'myworkout.timer';
 const PARTS = ['가슴', '등', '어깨', '하체', '팔', '복근', '유산소'];
@@ -92,15 +92,20 @@ function getW(date, create) {
 }
 const newSet = type => Object.assign(Object.fromEntries(COLS[type].map(c => [c[0], ''])), { done: false });
 const setHasValue = s => Object.keys(s).some(k => k !== 'done' && s[k] !== '' && s[k] != null);
-const hasDone = w => !!w && w.items.some(it => it.sets.some(s => s.done));
+const completed = s => s.done === true;
+const hasDone = w => !!w && w.items.some(it => it.sets.some(completed));
 function cleanupW(date) {
   const w = db.workouts[date];
   if (w && !w.rest && !w.items.length) { delete db.workouts[date]; save(); }
 }
+function completedItem(workout, exId) {
+  const item = workout.items.find(i => i.ex === exId && i.sets.some(completed));
+  return item && { ...item, sets: item.sets.filter(completed) };
+}
 function lastRecord(exId, before) {
   const dates = Object.keys(db.workouts).filter(d => d < before).sort().reverse();
   for (const d of dates) {
-    const it = db.workouts[d].items.find(i => i.ex === exId && i.sets.some(setHasValue));
+    const it = completedItem(db.workouts[d], exId);
     if (it) return { date: d, item: it };
   }
   return null;
@@ -113,9 +118,11 @@ function lastMemo(exId, before) {
   }
   return null;
 }
-function vol(item) {
+// 운동 기록은 완료된 세트만, 완료 버튼이 없는 루틴 편집기는 계획 전체를 합산한다.
+function vol(item, includePlanned = false) {
   const t = getEx(item.ex).type; let a = 0, b = 0;
   for (const s of item.sets) {
+    if (!includePlanned && !completed(s)) continue;
     if (t === 'w') a += num(s.kg) * num(s.reps);
     else if (t === 'r') a += num(s.reps);
     else if (t === 't') a += num(s.sec);
@@ -245,13 +252,13 @@ function homeHtml() {
   let panel;
   if (w && w.items.length) {
     const lines = w.items.map(it => {
-      const ex = getEx(it.ex), v = vol(it), done = it.sets.filter(s => s.done).length;
+      const ex = getEx(it.ex), v = vol(it), done = it.sets.filter(completed).length;
       return `<li>${thumb(ex)}<span class="nm">${esc(ex.name)}<small>${ex.part} · ${done}/${it.sets.length}세트 · ${volText(v)}</small></span></li>`;
     }).join('');
     const running = w.start && !w.end;
     const tot = w.items.reduce((a, it) => a + (getEx(it.ex).type === 'w' ? vol(it).a : 0), 0);
     panel = `<ul class="daylist">${lines}</ul>
-      <p class="muted small">${tot ? '전체 볼륨 ' + fmtNum(tot) + 'kg' : ''}${w.start && w.end ? ' · 운동 시간 ' + hms((w.end - w.start) / 1000) : ''}</p>
+      <p class="muted small">${[w.items.some(it => getEx(it.ex).type === 'w') ? '전체 볼륨 ' + fmtNum(tot) + 'kg' : '', w.start && w.end ? '운동 시간 ' + hms((w.end - w.start) / 1000) : ''].filter(Boolean).join(' · ')}</p>
       <button class="btn primary block" data-act="openw">${running ? '운동 이어하기 (진행 중)' : '운동 기록 열기'}</button>`;
   } else if (w && w.rest) {
     panel = `<div class="restday">${I.moon}<span>쉬어가는 날</span></div><button class="link" data-act="unrest">쉬는 날 취소</button>`;
@@ -449,7 +456,7 @@ function renderEditor(page) {
   const ctx = page._ctx, isW = ctx.kind === 'w', items = ctxItems(ctx);
   const body = $('.page-body', page);
   let top = '';
-  if (isW) top = `<div class="card sum"><span>전체 볼륨</span><b class="v-total"></b></div>`;
+  if (isW) top = `<div class="card sum"><span>전체 볼륨 <small>· 완료한 세트만</small></span><b class="v-total"></b></div>`;
   else top = `<p class="muted small rt-help">루틴에 저장한 무게·횟수는 「오늘 운동에 넣기」를 누르면 그대로 들어가요.</p>`;
   body.innerHTML = top + (items.length
     ? items.map((it, i) => cardHtml(it, i, ctx)).join('')
@@ -463,7 +470,7 @@ function updateVolumes(page) {
   const ctx = page._ctx, isW = ctx.kind === 'w', items = ctxItems(ctx);
   let tot = 0, dif = 0, anyW = false;
   items.forEach((it, i) => {
-    const v = vol(it), prev = isW ? lastRecord(it.ex, ctx.date) : null;
+    const v = vol(it, !isW), prev = isW && it.sets.some(completed) ? lastRecord(it.ex, ctx.date) : null;
     const pv = prev ? vol(prev.item) : null;
     const el = $(`.v[data-i="${i}"]`, page);
     const unit = v.t === 'w' ? 'kg' : v.t === 'r' ? '회' : '';
@@ -601,12 +608,12 @@ function openInfo(exId, onChange) {
   const ex = getEx(exId);
   const hist = [];
   for (const d of Object.keys(db.workouts).sort().reverse()) {
-    const it = db.workouts[d].items.find(i => i.ex === exId && i.sets.some(setHasValue));
+    const it = completedItem(db.workouts[d], exId);
     if (it) hist.push([d, it]);
     if (hist.length >= 6) break;
   }
   let best = 0;
-  if (ex.type === 'w') for (const w of Object.values(db.workouts)) for (const it of w.items) if (it.ex === exId) for (const s of it.sets) if (s.done || setHasValue(s)) best = Math.max(best, num(s.kg));
+  if (ex.type === 'w') for (const w of Object.values(db.workouts)) for (const it of w.items) if (it.ex === exId) for (const s of it.sets) if (completed(s)) best = Math.max(best, num(s.kg));
   const el = h(`<div class="sheet-wrap"><div class="sheet info">
     <div class="ph" ${ex.img ? '' : 'hidden'}>${ex.img ? `<img src="fig/${ex.id}.webp" alt="${esc(ex.name)} 동작">` : ''}</div>
     <h3>${esc(ex.name)}</h3>
